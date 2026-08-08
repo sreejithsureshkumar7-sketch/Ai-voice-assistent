@@ -1,0 +1,822 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>JS — Voice Console</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Inter:wght@400;500&display=swap');
+
+  :root{
+    --bg: #0B0E14;
+    --panel: #121722;
+    --panel-2: #171E2C;
+    --line: #232B3A;
+    --text: #E7EDF3;
+    --muted: #7C879A;
+    --signal: #4CD9E8;
+    --signal-dim: rgba(76,217,232,0.15);
+    --amber: #F5A623;
+    --amber-dim: rgba(245,166,35,0.15);
+    --danger: #F16565;
+  }
+
+  *{ box-sizing: border-box; margin:0; padding:0; }
+
+  body{
+    background: radial-gradient(circle at 50% 0%, #101623 0%, #0B0E14 55%, #08090D 100%);
+    color: var(--text);
+    font-family: 'Inter', sans-serif;
+    min-height: 100vh;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    padding: 32px 16px;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .console{
+    width: 100%;
+    max-width: 720px;
+    display:flex;
+    flex-direction:column;
+    gap: 22px;
+  }
+
+  .header{
+    display:flex;
+    align-items:baseline;
+    justify-content:space-between;
+    border-bottom: 1px solid var(--line);
+    padding-bottom: 14px;
+  }
+
+  .brand{
+    display:flex;
+    align-items:baseline;
+    gap: 10px;
+  }
+
+  .brand-mark{
+    width:10px; height:10px; border-radius:50%;
+    background: var(--muted);
+    display:inline-block;
+    transition: background .3s, box-shadow .3s;
+  }
+  .brand-mark.live{
+    background: var(--signal);
+    box-shadow: 0 0 10px var(--signal), 0 0 24px var(--signal-dim);
+    animation: pulse-dot 1.4s ease-in-out infinite;
+  }
+  @keyframes pulse-dot{
+    0%,100%{ opacity:1; }
+    50%{ opacity:.45; }
+  }
+
+  .brand h1{
+    font-family:'Space Grotesk', sans-serif;
+    font-weight:700;
+    font-size: 22px;
+    letter-spacing: 0.5px;
+  }
+
+  .eyebrow{
+    font-family:'JetBrains Mono', monospace;
+    font-size: 11px;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  .status-tag{
+    font-family:'JetBrains Mono', monospace;
+    font-size: 11px;
+    color: var(--muted);
+    letter-spacing: 0.5px;
+  }
+
+  /* MIC + WAVEFORM */
+  .mic-stage{
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 18px;
+    padding: 36px 24px 24px;
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    gap: 18px;
+    position:relative;
+    overflow:hidden;
+  }
+
+  .mic-stage::before{
+    content:'';
+    position:absolute;
+    inset:0;
+    background: radial-gradient(circle at 50% 20%, var(--signal-dim), transparent 60%);
+    opacity:0;
+    transition: opacity .4s;
+    pointer-events:none;
+  }
+  .mic-stage.listening::before{ opacity:1; }
+
+  .mic-btn-wrap{
+    position:relative;
+    width: 132px;
+    height: 132px;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+  }
+
+  .ring{
+    position:absolute;
+    border-radius:50%;
+    border: 1px solid var(--signal);
+    opacity:0;
+  }
+  .listening .ring{
+    animation: ring-out 2.2s ease-out infinite;
+  }
+  .ring.r1{ width:100%; height:100%; animation-delay: 0s; }
+  .ring.r2{ width:100%; height:100%; animation-delay: .7s; }
+  .ring.r3{ width:100%; height:100%; animation-delay: 1.4s; }
+
+  @keyframes ring-out{
+    0%{ transform: scale(0.72); opacity: .55; }
+    100%{ transform: scale(1.55); opacity: 0; }
+  }
+
+  .mic-btn{
+    width: 84px; height: 84px;
+    border-radius:50%;
+    border: none;
+    cursor:pointer;
+    background: linear-gradient(160deg, #1B2331, #0F141E);
+    box-shadow: inset 0 0 0 1px var(--line), 0 8px 24px rgba(0,0,0,0.45);
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    z-index: 2;
+    transition: box-shadow .25s, transform .15s;
+  }
+  .mic-btn:active{ transform: scale(0.96); }
+  .listening .mic-btn{
+    box-shadow: inset 0 0 0 1px var(--signal), 0 0 28px var(--signal-dim), 0 8px 24px rgba(0,0,0,0.5);
+  }
+
+  .mic-btn svg{ width:30px; height:30px; }
+  .mic-icon-path{ fill: var(--muted); transition: fill .25s; }
+  .listening .mic-icon-path{ fill: var(--signal); }
+
+  canvas#wave{
+    width: 100%;
+    height: 64px;
+    display:block;
+  }
+
+  .hint{
+    font-family:'JetBrains Mono', monospace;
+    font-size: 12px;
+    color: var(--muted);
+    text-align:center;
+    min-height: 16px;
+  }
+
+  /* TRANSCRIPT / RESPONSE */
+  .terminal{
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 18px 20px;
+    display:flex;
+    flex-direction:column;
+    gap: 10px;
+  }
+
+  .row{
+    display:flex;
+    gap: 10px;
+    align-items:flex-start;
+    font-family:'JetBrains Mono', monospace;
+    font-size: 13px;
+    line-height: 1.55;
+  }
+  .row .tag{
+    flex:0 0 auto;
+    color: var(--muted);
+    padding-top: 1px;
+  }
+  .row.you .tag{ color: var(--signal); }
+  .row.echo .tag{ color: var(--amber); }
+  .row .msg{ color: var(--text); word-break: break-word; }
+  .row .msg.pending{ color: var(--muted); font-style: italic; }
+
+  .transcript-log{
+    display:flex;
+    flex-direction:column;
+    gap: 8px;
+    max-height: 210px;
+    overflow-y: auto;
+    padding-right: 4px;
+  }
+  .transcript-log::-webkit-scrollbar{ width: 6px; }
+  .transcript-log::-webkit-scrollbar-thumb{ background: var(--line); border-radius: 3px; }
+
+  .cursor{
+    display:inline-block;
+    width: 7px; height: 14px;
+    background: var(--signal);
+    margin-left: 2px;
+    animation: blink 1s step-start infinite;
+    vertical-align: middle;
+  }
+  @keyframes blink{ 50%{ opacity:0; } }
+
+  /* PANELS: TIMER + NOTES */
+  .panels{
+    display:grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+  }
+  @media (max-width: 560px){
+    .panels{ grid-template-columns: 1fr; }
+  }
+
+  .panel{
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 16px 18px;
+    display:flex;
+    flex-direction:column;
+    gap: 10px;
+    min-height: 120px;
+  }
+
+  .panel h2{
+    font-family:'JetBrains Mono', monospace;
+    font-size: 11px;
+    letter-spacing: 1.2px;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  .timer-display{
+    font-family:'Space Grotesk', sans-serif;
+    font-size: 34px;
+    font-weight: 600;
+    color: var(--amber);
+    letter-spacing: 1px;
+  }
+  .timer-label{
+    font-family:'JetBrains Mono', monospace;
+    font-size: 11px;
+    color: var(--muted);
+  }
+  .timer-empty{
+    font-family:'JetBrains Mono', monospace;
+    font-size: 12px;
+    color: var(--muted);
+  }
+
+  .notes-list{
+    list-style:none;
+    display:flex;
+    flex-direction:column;
+    gap: 7px;
+    font-size: 13px;
+    overflow-y:auto;
+    max-height: 110px;
+  }
+  .notes-list li{
+    padding-left: 14px;
+    position: relative;
+    line-height: 1.4;
+  }
+  .notes-list li::before{
+    content:'—';
+    position:absolute;
+    left:0;
+    color: var(--signal);
+  }
+  .notes-empty{
+    font-family:'JetBrains Mono', monospace;
+    font-size: 12px;
+    color: var(--muted);
+  }
+
+  /* COMMANDS */
+  .commands{
+    background: var(--panel-2);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 16px 18px;
+  }
+  .commands h2{
+    font-family:'JetBrains Mono', monospace;
+    font-size: 11px;
+    letter-spacing: 1.2px;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 10px;
+  }
+  .cmd-grid{
+    display:grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px 20px;
+  }
+  @media (max-width: 560px){
+    .cmd-grid{ grid-template-columns: 1fr; }
+  }
+  .cmd-grid div{
+    font-size: 12.5px;
+    color: var(--muted);
+    line-height: 1.5;
+  }
+  .cmd-grid span{
+    font-family:'JetBrains Mono', monospace;
+    color: var(--text);
+  }
+
+  .banner{
+    display:none;
+    font-family:'JetBrains Mono', monospace;
+    font-size: 12px;
+    color: var(--danger);
+    background: rgba(241,101,101,0.08);
+    border: 1px solid rgba(241,101,101,0.3);
+    border-radius: 10px;
+    padding: 10px 14px;
+  }
+</style>
+</head>
+<body>
+
+<div class="console">
+
+  <div class="header">
+    <div class="brand">
+      <span class="brand-mark" id="brandMark"></span>
+      <h1>JS</h1>
+    </div>
+    <span class="eyebrow">Voice Console</span>
+  </div>
+
+  <div class="banner" id="unsupportedBanner">
+    Speech recognition isn't available in this browser/context. Try opening this file directly in Chrome or Edge, and allow microphone access when prompted.
+  </div>
+
+  <div class="mic-stage" id="micStage">
+    <div class="mic-btn-wrap">
+      <div class="ring r1"></div>
+      <div class="ring r2"></div>
+      <div class="ring r3"></div>
+      <button class="mic-btn" id="micBtn" aria-label="Toggle listening">
+        <svg viewBox="0 0 24 24"><path class="mic-icon-path" d="M12 14a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v5a3 3 0 0 0 3 3zm5-3a1 1 0 0 0-2 0 3 3 0 0 1-6 0 1 1 0 0 0-2 0 5 5 0 0 0 4 4.9V18H9a1 1 0 0 0 0 2h6a1 1 0 0 0 0-2h-2v-2.1A5 5 0 0 0 17 11z"/></svg>
+      </button>
+    </div>
+    <canvas id="wave" width="600" height="64"></canvas>
+    <div class="hint" id="hint">Tap the mic to talk to JS — try "set a timer for 2 minutes"</div>
+  </div>
+
+  <div class="terminal">
+    <div class="transcript-log" id="log"></div>
+    <div class="row you" id="liveRow" style="display:none;">
+      <span class="tag">you ›</span>
+      <span class="msg pending" id="liveText"><span class="cursor"></span></span>
+    </div>
+  </div>
+
+  <div class="panels">
+    <div class="panel">
+      <h2>Timer</h2>
+      <div id="timerBody">
+        <div class="timer-empty">No timer running</div>
+      </div>
+    </div>
+    <div class="panel">
+      <h2>Notes</h2>
+      <ul class="notes-list" id="notesList"></ul>
+      <div class="notes-empty" id="notesEmpty">No notes yet</div>
+    </div>
+  </div>
+
+  <div class="commands">
+    <h2>Try saying</h2>
+    <div class="cmd-grid">
+      <div><span>"open youtube / github / gmail / maps"</span></div>
+      <div><span>"search for [anything]"</span></div>
+      <div><span>"set a timer for 5 minutes"</span></div>
+      <div><span>"cancel the timer"</span></div>
+      <div><span>"take a note buy milk"</span></div>
+      <div><span>"read my notes" / "clear my notes"</span></div>
+      <div><span>"what time is it" / "what's the date"</span></div>
+      <div><span>"what can you do" (help)</span></div>
+      <div><span>"what's your name"</span></div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+(function(){
+  const micBtn = document.getElementById('micBtn');
+  const micStage = document.getElementById('micStage');
+  const brandMark = document.getElementById('brandMark');
+  const hint = document.getElementById('hint');
+  const log = document.getElementById('log');
+  const liveRow = document.getElementById('liveRow');
+  const liveText = document.getElementById('liveText');
+  const notesList = document.getElementById('notesList');
+  const notesEmpty = document.getElementById('notesEmpty');
+  const timerBody = document.getElementById('timerBody');
+  const unsupportedBanner = document.getElementById('unsupportedBanner');
+  const canvas = document.getElementById('wave');
+  const ctx = canvas.getContext('2d');
+
+  let notes = [];
+  let timerInterval = null;
+  let timerEndsAt = null;
+  let listening = false;
+  let recognition = null;
+  let audioCtx = null, analyser = null, dataArray = null, rafId = null;
+
+  // ---------- Transcript log ----------
+  function addLogRow(who, text){
+    const row = document.createElement('div');
+    row.className = 'row ' + (who === 'you' ? 'you' : 'echo');
+    row.innerHTML = '<span class="tag">' + (who === 'you' ? 'you ›' : 'js ›') + '</span><span class="msg"></span>';
+    row.querySelector('.msg').textContent = text;
+    log.appendChild(row);
+    log.scrollTop = log.scrollHeight;
+  }
+
+  // ---------- Speak ----------
+  function speak(text){
+    addLogRow('echo', text);
+    hint.textContent = text;
+    if('speechSynthesis' in window){
+      const u = new SpeechSynthesisUtterance(text);
+      u.rate = 1.02;
+      u.pitch = 1.0;
+      window.speechSynthesis.cancel();
+      window.speechSynthesis.speak(u);
+    }
+  }
+
+  // ---------- Notes rendering ----------
+  function renderNotes(){
+    notesList.innerHTML = '';
+    if(notes.length === 0){
+      notesEmpty.style.display = 'block';
+      return;
+    }
+    notesEmpty.style.display = 'none';
+    notes.forEach(n => {
+      const li = document.createElement('li');
+      li.textContent = n;
+      notesList.appendChild(li);
+    });
+  }
+
+  // ---------- Timer ----------
+  function startTimer(totalSeconds){
+    clearInterval(timerInterval);
+    timerEndsAt = Date.now() + totalSeconds * 1000;
+    updateTimerDisplay();
+    timerInterval = setInterval(updateTimerDisplay, 250);
+  }
+
+  function cancelTimer(){
+    clearInterval(timerInterval);
+    timerInterval = null;
+    timerEndsAt = null;
+    timerBody.innerHTML = '<div class="timer-empty">No timer running</div>';
+  }
+
+  function updateTimerDisplay(){
+    const remainingMs = timerEndsAt - Date.now();
+    if(remainingMs <= 0){
+      clearInterval(timerInterval);
+      timerInterval = null;
+      timerEndsAt = null;
+      timerBody.innerHTML = '<div class="timer-empty">No timer running</div>';
+      playChime();
+      speak("Time's up.");
+      return;
+    }
+    const s = Math.ceil(remainingMs / 1000);
+    const mm = Math.floor(s / 60);
+    const ss = s % 60;
+    timerBody.innerHTML =
+      '<div class="timer-display">' + mm + ':' + String(ss).padStart(2,'0') + '</div>' +
+      '<div class="timer-label">counting down</div>';
+  }
+
+  function playChime(){
+    try{
+      const ac = new (window.AudioContext || window.webkitAudioContext)();
+      [660, 880, 660].forEach((freq, i) => {
+        const osc = ac.createOscillator();
+        const gain = ac.createGain();
+        osc.frequency.value = freq;
+        osc.type = 'sine';
+        gain.gain.setValueAtTime(0.15, ac.currentTime + i*0.25);
+        gain.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + i*0.25 + 0.22);
+        osc.connect(gain).connect(ac.destination);
+        osc.start(ac.currentTime + i*0.25);
+        osc.stop(ac.currentTime + i*0.25 + 0.25);
+      });
+    }catch(e){ /* audio not available */ }
+  }
+
+  // ---------- Site map ----------
+  const siteMap = {
+    'youtube': 'https://youtube.com',
+    'google': 'https://google.com',
+    'gmail': 'https://mail.google.com',
+    'email': 'https://mail.google.com',
+    'github': 'https://github.com',
+    'maps': 'https://maps.google.com',
+    'wikipedia': 'https://wikipedia.org',
+    'amazon': 'https://amazon.com',
+    'netflix': 'https://netflix.com',
+    'twitter': 'https://twitter.com',
+    'x': 'https://x.com',
+    'reddit': 'https://reddit.com',
+    'spotify': 'https://open.spotify.com'
+  };
+
+  // ---------- Command parsing ----------
+  function parseCommand(raw){
+    const text = raw.trim().toLowerCase().replace(/[.?!]+$/,'');
+
+    // Help
+    if(/what can you do|help|list commands/.test(text)){
+      speak("I can open sites, run a web search, set a timer, take notes, or tell you the time and date. Check the command list below.");
+      return;
+    }
+
+    // Name
+    if(/what.?s your name|who are you/.test(text)){
+      speak("I'm JS, your voice assistant.");
+      return;
+    }
+
+    // Open site
+    let m = text.match(/open\s+(.+)/);
+    if(m){
+      const target = m[1].trim();
+      const key = Object.keys(siteMap).find(k => target.includes(k));
+      if(key){
+        speak('Opening ' + key + '.');
+        window.open(siteMap[key], '_blank');
+      } else {
+        speak("I don't have a shortcut for " + target + ", searching instead.");
+        window.open('https://www.google.com/search?q=' + encodeURIComponent(target), '_blank');
+      }
+      return;
+    }
+
+    // Search
+    m = text.match(/search (?:for|about)\s+(.+)/) || text.match(/google\s+(.+)/);
+    if(m){
+      const q = m[1].trim();
+      speak('Searching for ' + q + '.');
+      window.open('https://www.google.com/search?q=' + encodeURIComponent(q), '_blank');
+      return;
+    }
+
+    // Cancel timer
+    if(/cancel (the )?timer|stop (the )?timer|clear (the )?timer/.test(text)){
+      if(timerEndsAt){
+        cancelTimer();
+        speak('Timer cancelled.');
+      } else {
+        speak('There is no timer running.');
+      }
+      return;
+    }
+
+    // Set timer
+    m = text.match(/(?:set a timer|set timer|timer|start a timer)\s*(?:for)?\s*(\d+)\s*(hour|hr|minute|min|second|sec)/);
+    if(m){
+      let n = parseInt(m[1], 10);
+      const unit = m[2];
+      let seconds = n;
+      if(unit.startsWith('hour') || unit === 'hr') seconds = n * 3600;
+      else if(unit.startsWith('min')) seconds = n * 60;
+      startTimer(seconds);
+      speak('Timer set for ' + n + ' ' + unit + (n > 1 ? 's' : '') + '.');
+      return;
+    }
+
+    // Notes: take/add
+    m = text.match(/(?:take a note|add a note|new note|note that|note)\s*[:,]?\s*(.+)/);
+    if(m && m[1] && m[1].trim().length > 0){
+      const noteText = m[1].trim();
+      notes.push(noteText);
+      renderNotes();
+      speak('Noted: ' + noteText);
+      return;
+    }
+
+    // Notes: read
+    if(/read (my )?notes|show (my )?notes|what are my notes/.test(text)){
+      if(notes.length === 0){
+        speak('You have no notes yet.');
+      } else {
+        speak('You have ' + notes.length + (notes.length === 1 ? ' note. ' : ' notes. ') + notes.join('. '));
+      }
+      return;
+    }
+
+    // Notes: clear
+    if(/clear (my )?notes|delete (my )?notes|clear all notes/.test(text)){
+      notes = [];
+      renderNotes();
+      speak('All notes cleared.');
+      return;
+    }
+
+    // Time / date
+    if(/what time is it|current time|tell me the time/.test(text)){
+      const now = new Date();
+      speak("It's " + now.toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'}) + '.');
+      return;
+    }
+    if(/what.?s the date|what day is it|today.?s date/.test(text)){
+      const now = new Date();
+      speak('Today is ' + now.toLocaleDateString([], {weekday: 'long', month: 'long', day: 'numeric'}) + '.');
+      return;
+    }
+
+    // Fallback
+    speak("I heard: \"" + raw + "\" — but I don't have a command for that yet. Say \"what can you do\" for a list.");
+  }
+
+  // ---------- Waveform visualizer ----------
+  function drawIdle(){
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+    const w = canvas.width, h = canvas.height, mid = h/2;
+    ctx.strokeStyle = '#232B3A';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(0, mid);
+    ctx.lineTo(w, mid);
+    ctx.stroke();
+  }
+
+  function drawFrame(){
+    rafId = requestAnimationFrame(drawFrame);
+    if(!analyser) return;
+    analyser.getByteFrequencyData(dataArray);
+    const w = canvas.width, h = canvas.height;
+    ctx.clearRect(0,0,w,h);
+    const bars = 48;
+    const step = Math.floor(dataArray.length / bars);
+    const barWidth = w / bars * 0.6;
+    const gap = w / bars * 0.4;
+    ctx.fillStyle = '#4CD9E8';
+    for(let i=0; i<bars; i++){
+      const v = dataArray[i * step] / 255;
+      const barH = Math.max(2, v * h * 0.9);
+      const x = i * (barWidth + gap);
+      const y = (h - barH) / 2;
+      ctx.globalAlpha = 0.35 + v * 0.65;
+      ctx.fillRect(x, y, barWidth, barH);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function resizeCanvas(){
+    const rect = canvas.getBoundingClientRect();
+    canvas.width = rect.width * (window.devicePixelRatio || 1);
+    canvas.height = rect.height * (window.devicePixelRatio || 1);
+  }
+
+  async function initAudioViz(){
+    try{
+      const stream = await navigator.mediaDevices.getUserMedia({audio:true});
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      const source = audioCtx.createMediaStreamSource(stream);
+      analyser = audioCtx.createAnalyser();
+      analyser.fftSize = 128;
+      dataArray = new Uint8Array(analyser.frequencyBinCount);
+      source.connect(analyser);
+      resizeCanvas();
+      drawFrame();
+      return true;
+    }catch(e){
+      console.warn('Mic visualizer unavailable', e);
+      return false;
+    }
+  }
+
+  function stopAudioViz(){
+    if(rafId) cancelAnimationFrame(rafId);
+    rafId = null;
+    if(audioCtx){ audioCtx.close().catch(()=>{}); audioCtx = null; }
+    analyser = null;
+    drawIdle();
+  }
+
+  // ---------- Speech recognition ----------
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+  function setupRecognition(){
+    if(!SR) return null;
+    const r = new SR();
+    r.continuous = true;
+    r.interimResults = true;
+    r.lang = 'en-US';
+
+    r.onresult = (event) => {
+      let interim = '';
+      let final = '';
+      for(let i = event.resultIndex; i < event.results.length; i++){
+        const res = event.results[i];
+        if(res.isFinal) final += res[0].transcript;
+        else interim += res[0].transcript;
+      }
+      if(interim){
+        liveRow.style.display = 'flex';
+        liveText.innerHTML = '';
+        liveText.appendChild(document.createTextNode(interim));
+        const c = document.createElement('span');
+        c.className = 'cursor';
+        liveText.appendChild(c);
+      }
+      if(final){
+        liveRow.style.display = 'none';
+        addLogRow('you', final.trim());
+        parseCommand(final.trim());
+      }
+    };
+
+    r.onerror = (e) => {
+      console.warn('Speech recognition error', e.error);
+      if(e.error === 'not-allowed' || e.error === 'service-not-allowed'){
+        unsupportedBanner.style.display = 'block';
+        unsupportedBanner.textContent = 'Microphone access was blocked. Please allow microphone permission and tap the mic again.';
+        stopListening();
+      }
+    };
+
+    r.onend = () => {
+      if(listening){
+        // auto-restart for continuous listening
+        try{ r.start(); }catch(e){}
+      }
+    };
+
+    return r;
+  }
+
+  async function startListening(){
+    if(!SR){
+      unsupportedBanner.style.display = 'block';
+      return;
+    }
+    if(!recognition) recognition = setupRecognition();
+    listening = true;
+    micStage.classList.add('listening');
+    brandMark.classList.add('live');
+    hint.textContent = 'Listening…';
+    try{ recognition.start(); }catch(e){}
+    if(log.children.length === 0){
+      speak("Hi, I'm JS. How can I help?");
+    }
+    await initAudioViz();
+  }
+
+  function stopListening(){
+    listening = false;
+    micStage.classList.remove('listening');
+    brandMark.classList.remove('live');
+    hint.textContent = 'Tap the mic to talk to JS — try "set a timer for 2 minutes"';
+    liveRow.style.display = 'none';
+    if(recognition){ try{ recognition.stop(); }catch(e){} }
+    stopAudioViz();
+  }
+
+  micBtn.addEventListener('click', () => {
+    if(listening) stopListening();
+    else startListening();
+  });
+
+  window.addEventListener('resize', resizeCanvas);
+
+  // init
+  resizeCanvas();
+  drawIdle();
+  renderNotes();
+  if(!SR){
+    unsupportedBanner.style.display = 'block';
+  }
+})();
+</script>
+
+</body>
+</html>
